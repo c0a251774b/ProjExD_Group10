@@ -1,10 +1,11 @@
+from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 import pygame as pg
 
-from containers import CycleList, MultiDict
+from .containers import CycleList, MultiDict
 
 
 @dataclass
@@ -178,118 +179,116 @@ class Time:
         cls.dt = dt
         cls.total += dt
 
+    @classmethod
+    def timer(cls):
+        start = cls.total
+
+        def et():
+            return cls.total - start
+
+        return et
+
+
+class Scene(ABC):
+    def __init__(self):
+        self.event = Event()
+
+    @abstractmethod
+    def set_event(self):
+        pass
+
+    @abstractmethod
+    def update(self):
+        pass
+
+    @abstractmethod
+    def draw(self):
+        pass
+
+
+class SceneManager:
+    def __init__(self, scenes: dict[str, Scene], initial: str):
+        self.scenes: dict[str, Scene] = scenes
+        self.current: Scene = scenes[initial]
+
+    def change(self, name: str):
+        self.current = self.scenes[name]
+
+    def handle_event(self, evt):
+        self.current.event.execute(evt)
+
+    def update(self):
+        self.current.update()
+
+    def draw(self):
+        self.current.draw()
+
 
 class Game:
-    """
-    Pygame のゲームループに必要な基本機能を管理するクラス。
-
-    Pygame の初期化、画面の生成、FPS の制御、
-    イベント処理および画面の更新を提供する。
-
-    コンテキストマネージャとして使用することで、
-    各フレームの時間更新、イベント処理、画面の描画更新を
-    一連の処理として実行できる。
-
-    Attributes:
-        screen (pg.Surface): ゲーム画面。
-        clock (pg.time.Clock): FPS と経過時間を管理するクロック。
-        fps (int): 1秒あたりの最大フレーム数。
-        events (Event | None): イベントハンドラ。
-        running (bool): ゲームの実行状態を表すフラグ。
-
-    Example:
-        game = Game((640, 480), "My Game", 60)
-
-        with game(Event()) as g:
-            g.screen.fill((0, 0, 0))
-            # ゲームの描画処理
-
-        game.quit()
-
-    Note:
-        コンテキストマネージャを使用すると、
-        フレーム開始時に update() が呼び出され、
-        正常にブロックを終了した場合に flip() が呼び出される。
-
-        イベントハンドラは __call__() で指定する。
-        Pygame の終了処理は quit() で明示的に行う。
-    """
     def __init__(self, size: tuple[int, int], caption: str, fps: int):
-        """
-        ゲームを初期化する。
-
-        Args:
-            size (tuple[int, int]): ゲーム画面のサイズ（幅, 高さ）。
-            caption (str): ウィンドウのタイトル。
-            fps (int): 1秒あたりの最大フレーム数。
-        """
         self.screen = pg.display.set_mode(size)
         pg.display.set_caption(caption)
 
         self.clock = pg.time.Clock()
         self.fps = fps
 
+        # settingsの項目
         self.events = None
-        self.running = True
+        self.scenes = None
 
-    def __call__(self, events: Event|None = None):
+    def setting(self, settings: dict):
         """
-        イベントハンドラを設定する。
-
-        コンテキストマネージャに入る際に使用する
-        イベントハンドラを設定し、自身を返す。
-
-        Args:
-            events (Event | None): 使用するイベントハンドラ。
-                None の場合、イベント処理は行われない。
-
-        Returns:
-            Game: 自身のインスタンス。
-
-        Example:
-            with game(event_handler) as g:
+        {
+        events: Event,
+        scenes: SceneManager({
+                scenename: Scene,
                 ...
+            }),
+        }
         """
-        self.events = events
-        return self
 
-    def __enter__(self):
-        self.update()
+        self.events = settings["events"]
+        self.scenes = settings["scenes"]
 
-        if self.events is not None:
-            for pg_event in pg.event.get():
-                self.events.execute(pg_event)
+    # def __call__(self, events: Event|None = None):
+    #     """
+    #     イベントハンドラを設定する。
 
-        return self
+    #     コンテキストマネージャに入る際に使用する
+    #     イベントハンドラを設定し、自身を返す。
 
-    def __exit__(self, exc_type, exc_value, traceback):
-        if exc_type is None:
-            self.flip()
+    #     Args:
+    #         events (Event | None): 使用するイベントハンドラ。
+    #             None の場合、イベント処理は行われない。
 
-        return False
+    #     Returns:
+    #         Game: 自身のインスタンス。
+
+    #     Example:
+    #         with game(event_handler) as g:
+    #             ...
+    #     """
+    #     self.events = events
+    #     return self
+
+    # def __enter__(self):
+    #     self.update()
+
+    #     if self.events is not None:
+    #         for pg_event in pg.event.get():
+    #             self.events.execute(pg_event)
+
+    #     return self
+
+    # def __exit__(self, exc_type, exc_value, traceback):
+    #     if exc_type is None:
+    #         self.flip()
+
+    #     return False
 
     def update(self):
-        """
-        フレームの時間情報を更新する。
-
-        クロックを使用して FPS を制御し、
-        前フレームからの経過時間を Time クラスに反映する。
-
-        Note:
-            経過時間は秒単位に変換して Time._update() に渡す。
-        """
         dt = self.clock.tick(self.fps) / 1000
         Time._update(dt)
 
     def flip(self):
-        """画面の描画内容をディスプレイに反映する。"""
         pg.display.flip()
-
-    def quit(self):
-        """
-        Pygame を終了する。
-
-        Pygame の各モジュールを終了し、利用している
-        リソースを解放する。
-        """
-        pg.quit()
